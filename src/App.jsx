@@ -56,16 +56,21 @@ export default function App() {
         }),
       });
 
-      if (response.ok) {
+      const data = await response.json();
+
+      if (data.ok) {
         setIsSuccess(true);
         setCart([]);
-        setTimeout(() => tg?.close(), 2000); // Закрываем окно через 2 секунды
+        setTimeout(() => tg?.close(), 2000);
+      } else {
+        alert(`Ошибка Telegram: ${data.description}`);
       }
-    } catch (error) {
-      alert("Ошибка отправки. Проверь токен или интернет.");
-    } finally {
-      setIsSending(false);
-    }
+      }
+  catch (error) {
+    alert("Ошибка отправки. Проверь токен или интернет.");
+  } finally {
+    setIsSending(false);
+  }
   };
 
   if (isSuccess) {
