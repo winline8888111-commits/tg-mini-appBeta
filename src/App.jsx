@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
 
 // Сюда вставь токен от @BotFather и свой Telegram ID (узнать можно у бота @userinfobot)
-const BOT_TOKEN = "ТВОЙ_ТОКЕН_БОТА";
-const OWNER_CHAT_ID = "ТВОЙ_TELEGRAM_ID";
+const BOT_TOKEN = import.meta.env.VITE_TELEGRAM_BOT_TOKEN;
+const OWNER_CHAT_ID = import.meta.env.VITE_TELEGRAM_OWNER_CHAT_ID;
 
 const PRODUCTS = [
   { id: 1, name: "Классик Бургер", price: 280 },
