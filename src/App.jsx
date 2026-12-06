@@ -1,12 +1,30 @@
 import { useState, useEffect } from "react";
-import { PRODUCTS } from "./products.js";
+
+// Переменные автоматически подтянутся из твоего .env.local и настроек Vercel
+const BOT_TOKEN = import.meta.env.VITE_TELEGRAM_BOT_TOKEN;
+const OWNER_CHAT_ID = import.meta.env.VITE_TELEGRAM_OWNER_CHAT_ID;
+
+// Данные заведения (точка отправления "Откуда" для Яндекс Доставки)
+const SHOP_ADDRESS = "г. Кант, ул. Ленина, 64/1а";
+const SHOP_LAT = "42.890708";
+const SHOP_LON = "74.851384";
+
+const PRODUCTS = [
+  { id: 1, category: "Бургеры", name: "Классик Бургер", desc: "Говяжья котлета, сыр чеддер, фирменный соус", price: 280, emoji: "🍔" },
+  { id: 2, category: "Бургеры", name: "Двойной Чизбургер", desc: "Две котлеты, двойной сыр, маринованные огурчики", price: 360, emoji: "🍔" },
+  { id: 3, category: "Закуски", name: "Картофель Фри", desc: "Хрустящий картофель с солью (150 г)", price: 140, emoji: "🍟" },
+  { id: 4, category: "Закуски", name: "Наггетсы (6 шт.)", desc: "Куриное филе в хрустящей панировке", price: 170, emoji: "🍗" },
+  { id: 5, category: "Напитки", name: "Айс Ти 0.5л", desc: "Холодный чай со вкусом персика", price: 90, emoji: "🥤" },
+  { id: 6, category: "Напитки", name: "Лимонад Домашний", desc: "Освежающий цитрусовый лимонад 0.4л", price: 120, emoji: "🍹" },
+];
 
 export default function App() {
   const [selectedCategory, setSelectedCategory] = useState("Все");
   const [cart, setCart] = useState({});
-  const [deliveryType, setDeliveryType] = useState("Доставка");
+  const [deliveryType, setDeliveryType] = useState("Яндекс Доставка");
   const [address, setAddress] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState("+996 ");
+  const [comment, setComment] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -56,45 +74,100 @@ export default function App() {
   const sendOrder = async () => {
     if (cartItems.length === 0) return;
 
-    if (!phone.trim()) {
+    if (!BOT_TOKEN || !OWNER_CHAT_ID) {
+      alert("Не найдены переменные VITE_TELEGRAM_BOT_TOKEN или VITE_TELEGRAM_OWNER_CHAT_ID. Проверь .env.local и настройки Vercel.");
+      return;
+    }
+
+    if (!phone.trim() || phone.trim() === "+996") {
       alert("Пожалуйста, укажите номер телефона!");
       return;
     }
 
-    if (deliveryType === "Доставка" && !address.trim()) {
-      alert("Пожалуйста, укажите адрес доставки!");
+    const isDelivery = deliveryType !== "Самовывоз";
+
+    if (isDelivery && !address.trim()) {
+      alert("Пожалуйста, укажите улицу, дом и ориентир для доставки!");
       return;
     }
 
     setIsSending(true);
 
+    const itemsText = cartItems
+      .map((item, i) => `${i + 1}. ${item.name} × ${item.qty} шт. = ${item.price * item.qty} сом`)
+      .join("\n");
+
+    const clientInfo = user
+      ? `${user.first_name} (@${user.username || "без юзернейма"})`
+      : "Тестовый клиент";
+
+    const addressLine = isDelivery
+      ? `📍 Куда: ${address.trim()}`
+      : `🏃 Самовывоз (${SHOP_ADDRESS})`;
+
+    const commentLine = comment.trim() ? `💬 Комментарий: ${comment.trim()}\n` : "";
+
+    const message =
+      `🔥 НОВЫЙ ЗАКАЗ!\n\n` +
+      `👤 Клиент: ${clientInfo}\n` +
+      `📞 Телефон: ${phone.trim()}\n` +
+      `🚚 Способ: ${deliveryType}\n` +
+      `🏪 Откуда: ${SHOP_ADDRESS}\n` +
+      `${addressLine}\n` +
+      `${commentLine}\n` +
+      `🛒 Заказ:\n${itemsText}\n\n` +
+      `💰 ИТОГО: ${totalPrice} сом`;
+
+    // Ссылка для менеджера: открывает Яндекс Go с заполненной точкой "Откуда" и адресом клиента "Куда"
+    const encodedClientAddress = encodeURIComponent(`Кыргызстан, Кант, ${address.trim()}`);
+    const managerYandexUrl =
+      `https://taxi.yandex.ru/?start-lon=${SHOP_LON}&start-lat=${SHOP_LAT}` +
+      `&end-text=${encodedClientAddress}&lang=ru`;
+
+    const payload = {
+      chat_id: String(OWNER_CHAT_ID).trim(),
+      text: message,
+    };
+
+    // Если клиент выбрал Яндекс Доставку — прикрепляем кнопку прямо под сообщением менеджера
+    if (deliveryType === "Яндекс Доставка") {
+      payload.reply_markup = {
+        inline_keyboard: [
+          [
+            {
+              text: "🚕 Вызвать Яндекс Доставку",
+              url: managerYandexUrl,
+            },
+          ],
+        ],
+      };
+    }
+
     try {
-      const response = await fetch("/api/order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          initData: tg?.initData,
-          items: Object.entries(cart).map(([id, qty]) => ({
-            id: Number(id),
-            qty,
-          })),
-          deliveryType,
-          address,
-          phone,
-        }),
-      });
+      const response = await fetch(
+        `https://api.telegram.org/bot${String(BOT_TOKEN).trim()}/sendMessage`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+
       const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.error || "Не удалось отправить заказ.");
+      if (data.ok) {
+        tg?.HapticFeedback?.notificationOccurred("success");
+        setIsSuccess(true);
+        setCart({});
+        setTimeout(() => {
+          setIsSuccess(false);
+          tg?.close();
+        }, 2500);
+      } else {
+        alert(`Ошибка Telegram (${data.error_code}): ${data.description}`);
       }
-
-      tg?.HapticFeedback?.notificationOccurred("success");
-      setIsSuccess(true);
-      setCart({});
-      setTimeout(() => tg?.close(), 2500);
     } catch (error) {
-      alert(`Ошибка отправки: ${error.message}`);
+      alert(`Ошибка сети: ${error.message}`);
     } finally {
       setIsSending(false);
     }
@@ -111,7 +184,9 @@ export default function App() {
       <div style={{ minHeight: "100vh", background: bg, color: text, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", padding: 24, textAlign: "center", fontFamily: "system-ui, sans-serif" }}>
         <div style={{ fontSize: 54, marginBottom: 12 }}>✅</div>
         <h2 style={{ marginBottom: 8 }}>Заказ успешно оформлен!</h2>
-        <p style={{ color: subText }}>Мы уже получили вашу заявку и скоро свяжемся с вами.</p>
+        <p style={{ color: subText, maxWidth: 320 }}>
+          Мы уже получили вашу заявку и скоро свяжемся с вами для подтверждения.
+        </p>
       </div>
     );
   }
@@ -217,7 +292,7 @@ export default function App() {
           </h3>
 
           <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-            {["Доставка", "Самовывоз"].map((type) => (
+            {["Яндекс Доставка", "Самовывоз"].map((type) => (
               <button
                 key={type}
                 onClick={() => setDeliveryType(type)}
@@ -237,10 +312,10 @@ export default function App() {
             ))}
           </div>
 
-          {deliveryType === "Доставка" && (
+          {deliveryType === "Яндекс Доставка" && (
             <input
               type="text"
-              placeholder="Адрес доставки"
+              placeholder="Улица, дом, ориентир"
               value={address}
               onChange={(event) => setAddress(event.target.value)}
               style={{
@@ -261,6 +336,23 @@ export default function App() {
             placeholder="Номер телефона"
             value={phone}
             onChange={(event) => setPhone(event.target.value)}
+            style={{
+              width: "100%",
+              boxSizing: "border-box",
+              marginBottom: 10,
+              padding: 10,
+              borderRadius: 8,
+              border: `1px solid ${border}`,
+              background: isDark ? "#0f172a" : "#fff",
+              color: text,
+            }}
+          />
+
+          <input
+            type="text"
+            placeholder="Комментарий к заказу"
+            value={comment}
+            onChange={(event) => setComment(event.target.value)}
             style={{
               width: "100%",
               boxSizing: "border-box",
