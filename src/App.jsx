@@ -1,155 +1,291 @@
 import { useState, useEffect } from "react";
-
-// Сюда вставь токен от @BotFather и свой Telegram ID (узнать можно у бота @userinfobot)
-const BOT_TOKEN = import.meta.env.VITE_TELEGRAM_BOT_TOKEN;
-const OWNER_CHAT_ID = import.meta.env.VITE_TELEGRAM_OWNER_CHAT_ID;
-
-const PRODUCTS = [
-  { id: 1, name: "Классик Бургер", price: 280 },
-  { id: 2, name: "Двойной Чизбургер", price: 360 },
-  { id: 3, name: "Картофель Фри", price: 140 },
-  { id: 4, name: "Айс Ти 0.5л", price: 90 },
-];
+import { PRODUCTS } from "./products.js";
 
 export default function App() {
-  const [cart, setCart] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState("Все");
+  const [cart, setCart] = useState({});
+  const [deliveryType, setDeliveryType] = useState("Доставка");
+  const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
-  // Получаем объект Telegram WebApp
   const tg = window.Telegram?.WebApp;
   const user = tg?.initDataUnsafe?.user;
+  const isDark = tg?.colorScheme === "dark";
 
   useEffect(() => {
     if (tg) {
-      tg.ready(); // Сообщаем Telegram, что приложение готово
-      tg.expand(); // Разворачиваем на весь экран телефона
+      tg.ready();
+      tg.expand();
     }
   }, [tg]);
 
-  const addToCart = (product) => {
-    setCart((prev) => [...prev, product]);
+  const addItem = (id) => {
+    tg?.HapticFeedback?.impactOccurred("light");
+    setCart((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
   };
 
-  const totalPrice = cart.reduce((sum, item) => sum + item.price, 0);
+  const removeItem = (id) => {
+    tg?.HapticFeedback?.impactOccurred("light");
+    setCart((prev) => {
+      const updated = { ...prev };
+      if (updated[id] > 1) {
+        updated[id] -= 1;
+      } else {
+        delete updated[id];
+      }
+      return updated;
+    });
+  };
 
-  // Отправка заказа владельцу бизнеса через fetch
+  const categories = ["Все", ...new Set(PRODUCTS.map((p) => p.category))];
+  const filteredProducts =
+    selectedCategory === "Все"
+      ? PRODUCTS
+      : PRODUCTS.filter((p) => p.category === selectedCategory);
+
+  const cartItems = Object.entries(cart).map(([id, qty]) => {
+    const product = PRODUCTS.find((p) => p.id === Number(id));
+    return { ...product, qty };
+  });
+
+  const totalCount = cartItems.reduce((sum, item) => sum + item.qty, 0);
+  const totalPrice = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+
   const sendOrder = async () => {
-    if (cart.length === 0 || !phone.trim()) return;
+    if (cartItems.length === 0) return;
+
+    if (!phone.trim()) {
+      alert("Пожалуйста, укажите номер телефона!");
+      return;
+    }
+
+    if (deliveryType === "Доставка" && !address.trim()) {
+      alert("Пожалуйста, укажите адрес доставки!");
+      return;
+    }
+
     setIsSending(true);
 
-    const itemsText = cart.map((item, i) => `${i + 1}. ${item.name} — ${item.price} сом`).join("\n");
-    const clientInfo = user
-      ? `${user.first_name} (@${user.username || "нет юзернейма"})`
-      : "Тестовый клиент из браузера";
-
-    const message = `🔥 Новый заказ из Mini App!\n\n👤 Клиент: ${clientInfo}\n📞 Телефон: ${phone}\n\n🛒 Состав заказа:\n${itemsText}\n\n💰 Итого: ${totalPrice} сом`;
-
     try {
-      const response = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+      const response = await fetch("/api/order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          chat_id: OWNER_CHAT_ID,
-          text: message,
+          initData: tg?.initData,
+          items: Object.entries(cart).map(([id, qty]) => ({
+            id: Number(id),
+            qty,
+          })),
+          deliveryType,
+          address,
+          phone,
         }),
       });
-
       const data = await response.json();
 
-      if (data.ok) {
-        setIsSuccess(true);
-        setCart([]);
-        setTimeout(() => tg?.close(), 2000);
-      } else {
-        alert(`Ошибка Telegram: ${data.description}`);
+      if (!response.ok) {
+        throw new Error(data.error || "Не удалось отправить заказ.");
       }
-      }
-  catch (error) {
-    alert("Ошибка отправки. Проверь токен или интернет.");
-  } finally {
-    setIsSending(false);
-  }
+
+      tg?.HapticFeedback?.notificationOccurred("success");
+      setIsSuccess(true);
+      setCart({});
+      setTimeout(() => tg?.close(), 2500);
+    } catch (error) {
+      alert(`Ошибка отправки: ${error.message}`);
+    } finally {
+      setIsSending(false);
+    }
   };
+
+  const bg = isDark ? "#0f172a" : "#f8fafc";
+  const cardBg = isDark ? "#1e293b" : "#ffffff";
+  const text = isDark ? "#f8fafc" : "#0f172a";
+  const subText = isDark ? "#94a3b8" : "#64748b";
+  const border = isDark ? "#334155" : "#e2e8f0";
 
   if (isSuccess) {
     return (
-      <div style={{ padding: 24, textAlign: "center", fontFamily: "sans-serif" }}>
-        <h2>✅ Заказ принят!</h2>
-        <p>Менеджер свяжется с вами в ближайшее время.</p>
+      <div style={{ minHeight: "100vh", background: bg, color: text, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", padding: 24, textAlign: "center", fontFamily: "system-ui, sans-serif" }}>
+        <div style={{ fontSize: 54, marginBottom: 12 }}>✅</div>
+        <h2 style={{ marginBottom: 8 }}>Заказ успешно оформлен!</h2>
+        <p style={{ color: subText }}>Мы уже получили вашу заявку и скоро свяжемся с вами.</p>
       </div>
     );
   }
 
   return (
-    <div style={{ padding: 16, fontFamily: "sans-serif", maxWidth: 480, margin: "0 auto" }}>
-      <h2>Привет, {user?.first_name || "Гость"}! 👋</h2>
-      <p style={{ color: "#666", marginBottom: 16 }}>Выберите позиции для заказа:</p>
+    <div style={{ minHeight: "100vh", background: bg, color: text, padding: "16px 16px 40px", fontFamily: "system-ui, sans-serif", maxWidth: 520, margin: "0 auto" }}>
+      <header style={{ marginBottom: 16 }}>
+        <h2 style={{ fontSize: 22, marginBottom: 4 }}>Привет, {user?.first_name || "Гость"}! 👋</h2>
+        <p style={{ color: subText, fontSize: 14 }}>Выберите блюда из меню ниже:</p>
+      </header>
 
-      <div style={{ display: "grid", gap: 10, marginBottom: 20 }}>
-        {PRODUCTS.map((item) => (
-          <div
-            key={item.id}
+      <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 8, marginBottom: 16 }}>
+        {categories.map((cat) => (
+          <button
+            key={cat}
+            onClick={() => setSelectedCategory(cat)}
             style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              padding: 12,
-              border: "1px solid #ddd",
+              padding: "8px 14px",
               borderRadius: 10,
+              border: `1px solid ${selectedCategory === cat ? "#2563eb" : border}`,
+              background: selectedCategory === cat ? "#2563eb" : cardBg,
+              color: selectedCategory === cat ? "#fff" : text,
+              fontWeight: 600,
+              fontSize: 13,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
             }}
           >
-            <div>
-              <strong>{item.name}</strong>
-              <div style={{ color: "#555", fontSize: 14 }}>{item.price} сом</div>
-            </div>
-            <button
-              onClick={() => addToCart(item)}
-              style={{
-                padding: "8px 14px",
-                background: "#2563eb",
-                color: "#fff",
-                border: "none",
-                borderRadius: 8,
-                cursor: "pointer",
-              }}
-            >
-              + В корзину
-            </button>
-          </div>
+            {cat}
+          </button>
         ))}
       </div>
 
-      {cart.length > 0 && (
-        <div style={{ padding: 14, background: "#f8fafc", borderRadius: 12, border: "1px solid #cbd5e1" }}>
-          <h3>🛒 В корзине: {cart.length} шт. на {totalPrice} сом</h3>
+      <div style={{ display: "grid", gap: 12, marginBottom: 24 }}>
+        {filteredProducts.map((item) => {
+          const qty = cart[item.id] || 0;
+          return (
+            <div
+              key={item.id}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+                padding: 14,
+                background: cardBg,
+                border: `1px solid ${border}`,
+                borderRadius: 14,
+              }}
+            >
+              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                <div style={{ fontSize: 32 }}>{item.emoji}</div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>{item.name}</div>
+                  <div style={{ color: subText, fontSize: 12, margin: "2px 0 6px" }}>{item.desc}</div>
+                  <div style={{ fontWeight: 700, color: "#2563eb", fontSize: 14 }}>{item.price} сом</div>
+                </div>
+              </div>
+
+              {qty === 0 ? (
+                <button
+                  onClick={() => addItem(item.id)}
+                  style={{
+                    padding: "8px 14px",
+                    background: "#2563eb",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 10,
+                    fontWeight: 600,
+                    fontSize: 13,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  + Взять
+                </button>
+              ) : (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, background: isDark ? "#0f172a" : "#f1f5f9", padding: 4, borderRadius: 10 }}>
+                  <button
+                    onClick={() => removeItem(item.id)}
+                    style={{ width: 28, height: 28, borderRadius: 8, border: "none", background: "#ef4444", color: "#fff", fontWeight: "bold", cursor: "pointer" }}
+                  >
+                    −
+                  </button>
+                  <span style={{ fontWeight: 700, minWidth: 18, textAlign: "center" }}>{qty}</span>
+                  <button
+                    onClick={() => addItem(item.id)}
+                    style={{ width: 28, height: 28, borderRadius: 8, border: "none", background: "#2563eb", color: "#fff", fontWeight: "bold", cursor: "pointer" }}
+                  >
+                    +
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {totalCount > 0 && (
+        <div style={{ padding: 16, background: cardBg, borderRadius: 16, border: `1px solid ${border}` }}>
+          <h3 style={{ marginBottom: 12, fontSize: 17 }}>
+            🛒 Ваш заказ ({totalCount} шт. · {totalPrice} сом)
+          </h3>
+
+          <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+            {["Доставка", "Самовывоз"].map((type) => (
+              <button
+                key={type}
+                onClick={() => setDeliveryType(type)}
+                style={{
+                  flex: 1,
+                  padding: "8px",
+                  borderRadius: 10,
+                  border: `1px solid ${deliveryType === type ? "#16a34a" : border}`,
+                  background: deliveryType === type ? "#16a34a" : cardBg,
+                  color: deliveryType === type ? "#fff" : text,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                {type}
+              </button>
+            ))}
+          </div>
+
+          {deliveryType === "Доставка" && (
+            <input
+              type="text"
+              placeholder="Адрес доставки"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                marginBottom: 10,
+                padding: 10,
+                borderRadius: 8,
+                border: `1px solid ${border}`,
+                background: isDark ? "#0f172a" : "#fff",
+                color: text,
+              }}
+            />
+          )}
+
           <input
             type="tel"
-            placeholder="Ваш номер (0500...)"
+            placeholder="Номер телефона"
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            onChange={(event) => setPhone(event.target.value)}
             style={{
               width: "100%",
-              padding: 10,
-              margin: "10px 0",
-              borderRadius: 8,
-              border: "1px solid #cbd5e1",
               boxSizing: "border-box",
+              marginBottom: 10,
+              padding: 10,
+              borderRadius: 8,
+              border: `1px solid ${border}`,
+              background: isDark ? "#0f172a" : "#fff",
+              color: text,
             }}
           />
+
           <button
+            type="button"
             onClick={sendOrder}
             disabled={isSending}
             style={{
               width: "100%",
               padding: 12,
-              background: "#16a34a",
-              color: "#fff",
+              borderRadius: 10,
               border: "none",
-              borderRadius: 8,
-              fontWeight: "bold",
-              cursor: "pointer",
+              background: isSending ? "#94a3b8" : "#16a34a",
+              color: "#fff",
+              fontWeight: 700,
+              cursor: isSending ? "not-allowed" : "pointer",
             }}
           >
             {isSending ? "Отправка..." : `Оформить заказ (${totalPrice} сом)`}
