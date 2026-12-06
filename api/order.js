@@ -2,6 +2,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { PRODUCTS } from "../src/products.js";
 
 const MAX_INIT_DATA_AGE_SECONDS = 24 * 60 * 60;
+const SHOP_ADDRESS = "г. Кант, ул. Ленина, 64/1а";
+const SHOP_LAT = "42.890708";
+const SHOP_LON = "74.851384";
 
 function getTelegramUser(initData, botToken) {
   if (typeof initData !== "string" || initData.length > 4096) {
@@ -89,7 +92,7 @@ export default async function handler(request, response) {
     !Array.isArray(items) ||
     items.length === 0 ||
     items.length > PRODUCTS.length ||
-    !["Доставка", "Самовывоз"].includes(deliveryType)
+    !["Доставка", "Яндекс Доставка", "Самовывоз"].includes(deliveryType)
   ) {
     return response.status(400).json({ error: "Некорректный состав заказа." });
   }
@@ -124,8 +127,14 @@ export default async function handler(request, response) {
   const phone = cleanText(body.phone);
   const address =
     typeof body.address === "string" ? cleanText(body.address) : "";
-  if (deliveryType === "Доставка" && (!address || address.length > 300)) {
+  const isDelivery = deliveryType !== "Самовывоз";
+  if (isDelivery && (!address || address.length > 300)) {
     return response.status(400).json({ error: "Укажите корректный адрес доставки." });
+  }
+  const comment =
+    typeof body.comment === "string" ? cleanText(body.comment) : "";
+  if (comment.length > 300) {
+    return response.status(400).json({ error: "Комментарий слишком длинный." });
   }
 
   const itemsText = orderItems
@@ -143,16 +152,33 @@ export default async function handler(request, response) {
     (total, item) => total + item.price * item.qty,
     0
   );
-  const addressLine =
-    deliveryType === "Доставка" ? `📍 Адрес: ${address}` : "🏃 Самовывоз";
+  const addressLine = isDelivery
+    ? `📍 Куда: ${address}`
+    : `🏃 Самовывоз (${SHOP_ADDRESS})`;
+  const commentLine = comment ? `💬 Комментарий: ${comment}\n` : "";
   const message =
     `🔥 НОВЫЙ ЗАКАЗ!\n\n` +
     `👤 Клиент: ${clientName}${username}\n` +
     `📞 Телефон: ${phone}\n` +
     `🚚 Способ: ${deliveryType}\n` +
-    `${addressLine}\n\n` +
+    `🏪 Откуда: ${SHOP_ADDRESS}\n` +
+    `${addressLine}\n` +
+    `${commentLine}\n` +
     `🛒 Заказ:\n${itemsText}\n\n` +
     `💰 ИТОГО: ${totalPrice} сом`;
+
+  const payload = { chat_id: ownerChatId, text: message };
+  if (deliveryType === "Яндекс Доставка") {
+    const encodedClientAddress = encodeURIComponent(`Кыргызстан, Кант, ${address}`);
+    payload.reply_markup = {
+      inline_keyboard: [[{
+        text: "🚕 Вызвать Яндекс Доставку",
+        url:
+          `https://taxi.yandex.ru/?start-lon=${SHOP_LON}&start-lat=${SHOP_LAT}` +
+          `&end-text=${encodedClientAddress}&lang=ru`,
+      }]],
+    };
+  }
 
   try {
     const telegramResponse = await fetch(
@@ -160,7 +186,7 @@ export default async function handler(request, response) {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: ownerChatId, text: message }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(10000),
       }
     );

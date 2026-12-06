@@ -1,14 +1,5 @@
 import { useState, useEffect } from "react";
 
-// Переменные автоматически подтянутся из твоего .env.local и настроек Vercel
-const BOT_TOKEN = import.meta.env.VITE_TELEGRAM_BOT_TOKEN;
-const OWNER_CHAT_ID = import.meta.env.VITE_TELEGRAM_OWNER_CHAT_ID;
-
-// Данные заведения (точка отправления "Откуда" для Яндекс Доставки)
-const SHOP_ADDRESS = "г. Кант, ул. Ленина, 64/1а";
-const SHOP_LAT = "42.890708";
-const SHOP_LON = "74.851384";
-
 const PRODUCTS = [
   { id: 1, category: "Бургеры", name: "Классик Бургер", desc: "Говяжья котлета, сыр чеддер, фирменный соус", price: 280, emoji: "🍔" },
   { id: 2, category: "Бургеры", name: "Двойной Чизбургер", desc: "Две котлеты, двойной сыр, маринованные огурчики", price: 360, emoji: "🍔" },
@@ -74,11 +65,6 @@ export default function App() {
   const sendOrder = async () => {
     if (cartItems.length === 0) return;
 
-    if (!BOT_TOKEN || !OWNER_CHAT_ID) {
-      alert("Не найдены переменные VITE_TELEGRAM_BOT_TOKEN или VITE_TELEGRAM_OWNER_CHAT_ID. Проверь .env.local и настройки Vercel.");
-      return;
-    }
-
     if (!phone.trim() || phone.trim() === "+996") {
       alert("Пожалуйста, укажите номер телефона!");
       return;
@@ -93,69 +79,26 @@ export default function App() {
 
     setIsSending(true);
 
-    const itemsText = cartItems
-      .map((item, i) => `${i + 1}. ${item.name} × ${item.qty} шт. = ${item.price * item.qty} сом`)
-      .join("\n");
-
-    const clientInfo = user
-      ? `${user.first_name} (@${user.username || "без юзернейма"})`
-      : "Тестовый клиент";
-
-    const addressLine = isDelivery
-      ? `📍 Куда: ${address.trim()}`
-      : `🏃 Самовывоз (${SHOP_ADDRESS})`;
-
-    const commentLine = comment.trim() ? `💬 Комментарий: ${comment.trim()}\n` : "";
-
-    const message =
-      `🔥 НОВЫЙ ЗАКАЗ!\n\n` +
-      `👤 Клиент: ${clientInfo}\n` +
-      `📞 Телефон: ${phone.trim()}\n` +
-      `🚚 Способ: ${deliveryType}\n` +
-      `🏪 Откуда: ${SHOP_ADDRESS}\n` +
-      `${addressLine}\n` +
-      `${commentLine}\n` +
-      `🛒 Заказ:\n${itemsText}\n\n` +
-      `💰 ИТОГО: ${totalPrice} сом`;
-
-    // Ссылка для менеджера: открывает Яндекс Go с заполненной точкой "Откуда" и адресом клиента "Куда"
-    const encodedClientAddress = encodeURIComponent(`Кыргызстан, Кант, ${address.trim()}`);
-    const managerYandexUrl =
-      `https://taxi.yandex.ru/?start-lon=${SHOP_LON}&start-lat=${SHOP_LAT}` +
-      `&end-text=${encodedClientAddress}&lang=ru`;
-
-    const payload = {
-      chat_id: String(OWNER_CHAT_ID).trim(),
-      text: message,
-    };
-
-    // Если клиент выбрал Яндекс Доставку — прикрепляем кнопку прямо под сообщением менеджера
-    if (deliveryType === "Яндекс Доставка") {
-      payload.reply_markup = {
-        inline_keyboard: [
-          [
-            {
-              text: "🚕 Вызвать Яндекс Доставку",
-              url: managerYandexUrl,
-            },
-          ],
-        ],
-      };
-    }
-
     try {
-      const response = await fetch(
-        `https://api.telegram.org/bot${String(BOT_TOKEN).trim()}/sendMessage`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        }
-      );
+      const response = await fetch("/api/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          initData: tg?.initData,
+          items: Object.entries(cart).map(([id, qty]) => ({
+            id: Number(id),
+            qty,
+          })),
+          deliveryType,
+          address,
+          phone,
+          comment,
+        }),
+      });
 
       const data = await response.json();
 
-      if (data.ok) {
+      if (response.ok && data.ok) {
         tg?.HapticFeedback?.notificationOccurred("success");
         setIsSuccess(true);
         setCart({});
@@ -164,7 +107,7 @@ export default function App() {
           tg?.close();
         }, 2500);
       } else {
-        alert(`Ошибка Telegram (${data.error_code}): ${data.description}`);
+        alert(data.error || "Не удалось отправить заказ.");
       }
     } catch (error) {
       alert(`Ошибка сети: ${error.message}`);
