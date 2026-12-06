@@ -1,297 +1,49 @@
-import { useState, useEffect } from "react";
-import { PRODUCTS } from "./products.js";
+import React, { useState, useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
+import CatalogPage from './pages/CatalogPage';
+import AdminPage from './pages/AdminPage';
 
-export default function App() {
-  const [selectedCategory, setSelectedCategory] = useState("Все");
-  const [cart, setCart] = useState({});
-  const [deliveryType, setDeliveryType] = useState("Доставка");
-  const [address, setAddress] = useState("");
-  const [phone, setPhone] = useState("");
-  const [isSending, setIsSending] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
+function App() {
+  // 1. Создаем стейт (память) для хранения массива товаров. Изначально он пустой []
+  const [products, setProducts] = useState([]);
 
-  const tg = window.Telegram?.WebApp;
-  const user = tg?.initDataUnsafe?.user;
-  const isDark = tg?.colorScheme === "dark";
-
+  // 2. ТРЕБОВАНИЕ ЭКЗАМЕНА: Использование useEffect и Fetch API
   useEffect(() => {
-    if (tg) {
-      tg.ready();
-      tg.expand();
-    }
-  }, [tg]);
-
-  const addItem = (id) => {
-    tg?.HapticFeedback?.impactOccurred("light");
-    setCart((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
-  };
-
-  const removeItem = (id) => {
-    tg?.HapticFeedback?.impactOccurred("light");
-    setCart((prev) => {
-      const updated = { ...prev };
-      if (updated[id] > 1) {
-        updated[id] -= 1;
-      } else {
-        delete updated[id];
-      }
-      return updated;
-    });
-  };
-
-  const categories = ["Все", ...new Set(PRODUCTS.map((p) => p.category))];
-  const filteredProducts =
-    selectedCategory === "Все"
-      ? PRODUCTS
-      : PRODUCTS.filter((p) => p.category === selectedCategory);
-
-  const cartItems = Object.entries(cart).map(([id, qty]) => {
-    const product = PRODUCTS.find((p) => p.id === Number(id));
-    return { ...product, qty };
-  });
-
-  const totalCount = cartItems.reduce((sum, item) => sum + item.qty, 0);
-  const totalPrice = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
-
-  const sendOrder = async () => {
-    if (cartItems.length === 0) return;
-
-    if (!phone.trim()) {
-      alert("Пожалуйста, укажите номер телефона!");
-      return;
-    }
-
-    if (deliveryType === "Доставка" && !address.trim()) {
-      alert("Пожалуйста, укажите адрес доставки!");
-      return;
-    }
-
-    setIsSending(true);
-
-    try {
-      const response = await fetch("/api/order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          initData: tg?.initData,
-          items: Object.entries(cart).map(([id, qty]) => ({
-            id: Number(id),
-            qty,
-          })),
-          deliveryType,
-          address,
-          phone,
-        }),
-      });
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Не удалось отправить заказ.");
-      }
-
-      tg?.HapticFeedback?.notificationOccurred("success");
-      setIsSuccess(true);
-      setCart({});
-      setTimeout(() => tg?.close(), 2500);
-    } catch (error) {
-      alert(`Ошибка отправки: ${error.message}`);
-    } finally {
-      setIsSending(false);
-    }
-  };
-
-  const bg = isDark ? "#0f172a" : "#f8fafc";
-  const cardBg = isDark ? "#1e293b" : "#ffffff";
-  const text = isDark ? "#f8fafc" : "#0f172a";
-  const subText = isDark ? "#94a3b8" : "#64748b";
-  const border = isDark ? "#334155" : "#e2e8f0";
-
-  if (isSuccess) {
-    return (
-      <div style={{ minHeight: "100vh", background: bg, color: text, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", padding: 24, textAlign: "center", fontFamily: "system-ui, sans-serif" }}>
-        <div style={{ fontSize: 54, marginBottom: 12 }}>✅</div>
-        <h2 style={{ marginBottom: 8 }}>Заказ успешно оформлен!</h2>
-        <p style={{ color: subText }}>Мы уже получили вашу заявку и скоро свяжемся с вами.</p>
-      </div>
-    );
-  }
+    // Делаем GET-запрос к вашей базе данных MockAPI
+    fetch('https://6ade3f744e88f1bba4a50df6.mockapi.io/products/products')
+      .then(response => response.json()) // Переводим ответ сервера в понятный JS-формат (JSON)
+      .then(data => {
+        setProducts(data); // Сохраняем полученные товары в наш стейт products
+        console.log("Товары успешно загружены из API:", data);
+      })
+      .catch(error => console.error("Ошибка при получении данных:", error));
+  }, []); // Пустые скобки означают, что запрос сработает ровно 1 раз при открытии сайта
 
   return (
-    <div style={{ minHeight: "100vh", background: bg, color: text, padding: "16px 16px 40px", fontFamily: "system-ui, sans-serif", maxWidth: 520, margin: "0 auto" }}>
-      <header style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: 22, marginBottom: 4 }}>Привет, {user?.first_name || "Гость"}! 👋</h2>
-        <p style={{ color: subText, fontSize: 14 }}>Выберите блюда из меню ниже:</p>
-      </header>
+    <Router>
+      <div style={{ backgroundColor: '#111', color: '#fff', minHeight: '100vh', fontFamily: 'sans-serif' }}>
+        
+        {/* Хедер в стиле Nike */}
+        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 40px', borderBottom: '1px solid #222' }}>
+          <div style={{ fontSize: '24px', fontWeight: 'bold', letterSpacing: '2px' }}>PULSE.</div>
+          <nav style={{ display: 'flex', gap: '30px' }}>
+            <Link to="/" style={{ color: '#fff', textDecoration: 'none', fontWeight: '500' }}>Каталог</Link>
+            <Link to="/admin" style={{ color: '#ff4d4d', textDecoration: 'none', fontWeight: 'bold' }}>Админка</Link>
+          </nav>
+        </header>
 
-      <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 8, marginBottom: 16 }}>
-        {categories.map((cat) => (
-          <button
-            key={cat}
-            onClick={() => setSelectedCategory(cat)}
-            style={{
-              padding: "8px 14px",
-              borderRadius: 10,
-              border: `1px solid ${selectedCategory === cat ? "#2563eb" : border}`,
-              background: selectedCategory === cat ? "#2563eb" : cardBg,
-              color: selectedCategory === cat ? "#fff" : text,
-              fontWeight: 600,
-              fontSize: 13,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {cat}
-          </button>
-        ))}
+        {/* Переключатель страниц */}
+        <Routes>
+          {/* Передаем наш стейт с товарами (products) на главную страницу через пропсы */}
+          <Route path="/" element={<CatalogPage products={products} />} />
+          
+          {/* В админку передаем и товары, и функцию их обновления setProducts */}
+          <Route path="/admin" element={<AdminPage products={products} setProducts={setProducts} />} />
+        </Routes>
+
       </div>
-
-      <div style={{ display: "grid", gap: 12, marginBottom: 24 }}>
-        {filteredProducts.map((item) => {
-          const qty = cart[item.id] || 0;
-          return (
-            <div
-              key={item.id}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 12,
-                padding: 14,
-                background: cardBg,
-                border: `1px solid ${border}`,
-                borderRadius: 14,
-              }}
-            >
-              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                <div style={{ fontSize: 32 }}>{item.emoji}</div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>{item.name}</div>
-                  <div style={{ color: subText, fontSize: 12, margin: "2px 0 6px" }}>{item.desc}</div>
-                  <div style={{ fontWeight: 700, color: "#2563eb", fontSize: 14 }}>{item.price} сом</div>
-                </div>
-              </div>
-
-              {qty === 0 ? (
-                <button
-                  onClick={() => addItem(item.id)}
-                  style={{
-                    padding: "8px 14px",
-                    background: "#2563eb",
-                    color: "#fff",
-                    border: "none",
-                    borderRadius: 10,
-                    fontWeight: 600,
-                    fontSize: 13,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  + Взять
-                </button>
-              ) : (
-                <div style={{ display: "flex", alignItems: "center", gap: 8, background: isDark ? "#0f172a" : "#f1f5f9", padding: 4, borderRadius: 10 }}>
-                  <button
-                    onClick={() => removeItem(item.id)}
-                    style={{ width: 28, height: 28, borderRadius: 8, border: "none", background: "#ef4444", color: "#fff", fontWeight: "bold", cursor: "pointer" }}
-                  >
-                    −
-                  </button>
-                  <span style={{ fontWeight: 700, minWidth: 18, textAlign: "center" }}>{qty}</span>
-                  <button
-                    onClick={() => addItem(item.id)}
-                    style={{ width: 28, height: 28, borderRadius: 8, border: "none", background: "#2563eb", color: "#fff", fontWeight: "bold", cursor: "pointer" }}
-                  >
-                    +
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {totalCount > 0 && (
-        <div style={{ padding: 16, background: cardBg, borderRadius: 16, border: `1px solid ${border}` }}>
-          <h3 style={{ marginBottom: 12, fontSize: 17 }}>
-            🛒 Ваш заказ ({totalCount} шт. · {totalPrice} сом)
-          </h3>
-
-          <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-            {["Доставка", "Самовывоз"].map((type) => (
-              <button
-                key={type}
-                onClick={() => setDeliveryType(type)}
-                style={{
-                  flex: 1,
-                  padding: "8px",
-                  borderRadius: 10,
-                  border: `1px solid ${deliveryType === type ? "#16a34a" : border}`,
-                  background: deliveryType === type ? "#16a34a" : cardBg,
-                  color: deliveryType === type ? "#fff" : text,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                {type}
-              </button>
-            ))}
-          </div>
-
-          {deliveryType === "Доставка" && (
-            <input
-              type="text"
-              placeholder="Адрес доставки"
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              style={{
-                width: "100%",
-                boxSizing: "border-box",
-                marginBottom: 10,
-                padding: 10,
-                borderRadius: 8,
-                border: `1px solid ${border}`,
-                background: isDark ? "#0f172a" : "#fff",
-                color: text,
-              }}
-            />
-          )}
-
-          <input
-            type="tel"
-            placeholder="Номер телефона"
-            value={phone}
-            onChange={(event) => setPhone(event.target.value)}
-            style={{
-              width: "100%",
-              boxSizing: "border-box",
-              marginBottom: 10,
-              padding: 10,
-              borderRadius: 8,
-              border: `1px solid ${border}`,
-              background: isDark ? "#0f172a" : "#fff",
-              color: text,
-            }}
-          />
-
-          <button
-            type="button"
-            onClick={sendOrder}
-            disabled={isSending}
-            style={{
-              width: "100%",
-              padding: 12,
-              borderRadius: 10,
-              border: "none",
-              background: isSending ? "#94a3b8" : "#16a34a",
-              color: "#fff",
-              fontWeight: 700,
-              cursor: isSending ? "not-allowed" : "pointer",
-            }}
-          >
-            {isSending ? "Отправка..." : `Оформить заказ (${totalPrice} сом)`}
-          </button>
-        </div>
-      )}
-    </div>
+    </Router>
   );
 }
+
+export default App;
